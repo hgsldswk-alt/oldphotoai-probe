@@ -1,0 +1,30 @@
+name: probe
+on: [push, workflow_dispatch]
+jobs:
+  ai:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.9'}
+      - run: |
+          set -x
+          sudo apt-get update -y && sudo apt-get install -y cmake build-essential libgl1
+          git clone --depth 1 https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life.git B
+          cd B
+          for d in Face_Enhancement/models/networks Global/detection_models; do git clone --depth 1 https://github.com/vacancy/Synchronized-BatchNorm-PyTorch "$d/SBN" && cp -rf "$d/SBN/sync_batchnorm" "$d/"; done
+          cd Face_Detection && curl -sSL -o lm.bz2 http://dlib.net/files/shape_predictor_68_face_landmarks.dat.bz2 && bzip2 -d lm.bz2 && mv lm shape_predictor_68_face_landmarks.dat && cd ..
+          cd Face_Enhancement && curl -sSL -o f.zip https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life/releases/download/v1.0/face_checkpoints.zip && unzip -q f.zip && cd ..
+          cd Global && curl -sSL -o g.zip https://github.com/microsoft/Bringing-Old-Photos-Back-to-Life/releases/download/v1.0/global_checkpoints.zip && unzip -q g.zip && cd ..
+          pip install --quiet torch==1.13.1+cpu torchvision==0.14.1+cpu -f https://download.pytorch.org/whl/torch_stable.html
+          pip install --quiet matplotlib dlib-bin scikit-image easydict PyYAML dominate dill tensorboardX scipy opencv-python-headless einops pillow numpy==1.23.5
+      - run: cp -r in B/in && cp -r in_cf B/in_cf
+      - run: cd B && python run.py --input_folder in --output_folder ../res --GPU -1 --with_scratch --HR 2>&1 | tail -60
+      - run: cd B && python run.py --input_folder in_cf --output_folder ../res_cf --GPU -1 --with_scratch --HR 2>&1 | tail -60
+      - run: python strip.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flow_shots
+          path: out
